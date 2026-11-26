@@ -4,7 +4,7 @@ import * as store from './store.js';
 import {
   predictionsList, feedTicker, leaderboard, myBetsList,
 } from './views.js';
-import { adminPanel, bindAdmin } from './admin.js';
+import { adminPanel, bindAdmin, readDraft } from './admin.js';
 import { fileToAvatar, safeAvatar } from './avatar.js';
 import { potentialReturn, multiplier } from './payout.js';
 import {
@@ -78,7 +78,7 @@ function renderMine() {
 function renderAdmin() {
   $('#tab-btn-admin').hidden = !state.isAdmin;
   if (state.isAdmin && state.tab === 'admin') {
-    $('#tab-admin').innerHTML = adminPanel(state.config, state.predictions);
+    $('#tab-admin').innerHTML = adminPanel(state.config, state.predictions, readDraft($('#tab-admin')));
   }
 }
 

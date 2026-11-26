@@ -5,6 +5,7 @@ import {
   saveConfig, resolvePrediction, deletePrediction, updatePredictionText,
 } from './store.js';
 import { toast, play } from './fx.js';
+import { askConfirm, askText } from './dialog.js';
 
 const MIN_TEXT = 3;
 const MAX_TEXT = 140;
@@ -16,7 +17,16 @@ const toLocalInput = (ts) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-export function adminPanel(config, predictions) {
+/** Unsaved form values, so a live-data refresh doesn't wipe what the admin is typing. */
+export function readDraft(root) {
+  const call = root.querySelector('#adm-call');
+  if (!call) return null;
+  return { call: call.value, phase: root.querySelector('[data-phase].on')?.dataset.phase };
+}
+
+export function adminPanel(config, predictions, draft = null) {
+  const phase = draft?.phase ?? config.phase;
+  const callValue = draft?.call ?? toLocalInput(config.callAt);
   const phases = ['open', 'locked', 'done'];
   const phaseKey = { open: 'phaseOpen', locked: 'phaseLocked', done: 'phaseDone' };
   const open = predictions.filter((p) => p.status === 'open');
@@ -37,10 +47,10 @@ export function adminPanel(config, predictions) {
   return `<section class="card adm">
     <h2>👑 ${t('adminTitle')}</h2>
     <label class="field"><span>${t('adminCall')}</span>
-      <input type="datetime-local" id="adm-call" value="${toLocalInput(config.callAt)}"></label>
+      <input type="datetime-local" id="adm-call" value="${esc(callValue)}"></label>
     <div class="field"><span>${t('adminPhase')}</span>
       <div class="seg" id="adm-phase">${phases.map((ph) =>
-        `<button class="seg-btn${config.phase === ph ? ' on' : ''}" data-phase="${ph}">${t(phaseKey[ph])}</button>`).join('')}
+        `<button class="seg-btn${phase === ph ? ' on' : ''}" data-phase="${ph}">${t(phaseKey[ph])}</button>`).join('')}
       </div></div>
     <button class="btn3d btn-primary" id="adm-save">${t('save')}</button>
   </section>
@@ -72,7 +82,7 @@ export function bindAdmin(root, getState) {
     if (!pred) return;
 
     if (e.target.closest('[data-edit]')) {
-      const next = window.prompt(t('adminEditPrompt'), pred.text);
+      const next = await askText(t('adminEditPrompt'), pred.text, { maxLength: MAX_TEXT });
       if (next === null) return;
       const text = next.trim();
       if (text.length < MIN_TEXT || text.length > MAX_TEXT) {
@@ -87,13 +97,13 @@ export function bindAdmin(root, getState) {
     if (resolveBtn) {
       const outcome = resolveBtn.dataset.resolve;
       const label = { yes: t('happened'), no: t('notHappened'), void: t('voided') }[outcome];
-      if (!window.confirm(t('confirmResolve', { text: pred.text, outcome: label }))) return;
+      if (!(await askConfirm(t('confirmResolve', { text: pred.text, outcome: label })))) return;
       await run(() => resolvePrediction(pred.id, outcome), t('resolved'));
       return;
     }
 
     if (e.target.closest('[data-delete]')) {
-      if (!window.confirm(t('confirmDelete'))) return;
+      if (!(await askConfirm(t('confirmDelete'), { danger: true }))) return;
       await run(() => deletePrediction(pred), t('toastSaved'));
     }
   });

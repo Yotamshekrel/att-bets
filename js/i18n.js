@@ -102,6 +102,8 @@ const STRINGS = {
     letsGo: 'Give me my 100 coins! 🪙',
     save: 'Save',
     cancel: 'Cancel',
+    confirm: 'Confirm',
+    confirm: 'Confirm',
     tabBets: 'Bets',
     tabBoard: 'Board',
     tabMine: 'Mine',

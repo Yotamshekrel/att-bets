@@ -265,6 +265,12 @@ body.in-game .lang-toggle { top: auto; bottom: calc(var(--tabs-h) + 22px + env(s
 .profile-extra { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .claim { justify-self: center; background: rgba(255,201,60,.2); border-color: var(--gold); }
 
+.overlay-top { z-index: 130; }
+.ask-msg { font-size: 1.1rem; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+#ask-input { width: 100%; padding: 14px; border-radius: 14px; border: 2px solid var(--line); background: rgba(0,0,0,.3); font-size: 1.05rem; outline: none; }
+#ask-input:focus { border-color: var(--att-light); }
+.ask-btns { display: flex; gap: 10px; justify-content: flex-end; align-items: center; }
+
 .sheet-overlay { place-items: end center; padding: 0; }
 .sheet {
   position: relative; width: 100%; max-width: 560px; padding: 10px 20px calc(22px + env(safe-area-inset-bottom));
