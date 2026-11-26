@@ -1,0 +1,138 @@
+rules_version = '2';
+
+// ATT Bets — server-enforced coin integrity.
+// Every bet is one atomic transaction that:
+//   1. creates bets/{betId}
+//   2. debits users/{uid}.coins by exactly the bet amount (lastBetId = betId)
+//   3. credits predictions/{pid}.yesPool|noPool by exactly the amount (lastBetId = betId)
+// Each document's rule cross-checks the others via getAfter(), so coins cannot be minted.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function authed() { return request.auth != null; }
+    function isAdmin() { return authed() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function data() { return request.resource.data; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    function marketOpen() {
+      return !exists(/databases/$(database)/documents/config/game)
+        || get(/databases/$(database)/documents/config/game).data.phase == 'open';
+    }
+
+    function validName(n) { return n is string && n.size() >= 2 && n.size() <= 24; }
+    function validPhoto(p) { return p is string && p.size() <= 60000; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+
+    // ---------- admins ----------
+    // The very first admin claims the seat once (adminLock); afterwards only admins add admins.
+    match /admins/{uid} {
+      allow read: if authed();
+      allow create: if isAdmin()
+        || (authed() && uid == request.auth.uid
+            && !exists(/databases/$(database)/documents/config/adminLock)
+            && getAfter(/databases/$(database)/documents/config/adminLock).data.uid == uid);
+      allow delete: if isAdmin() && uid != request.auth.uid;
+    }
+
+    // ---------- config ----------
+    match /config/adminLock {
+      allow read: if authed();
+      allow create: if authed()
+        && data().keys().hasOnly(['uid'])
+        && data().uid == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    match /config/game {
+      allow read: if authed();
+      allow write: if isAdmin();
+    }
+
+    // ---------- users ----------
+    match /users/{uid} {
+      allow read: if authed();
+
+      allow create: if authed() && uid == request.auth.uid
+        && data().keys().hasOnly(['name', 'photo', 'coins', 'createdAt', 'lastBetId'])
+        && data().coins == 100
+        && data().lastBetId == ''
+        && data().createdAt == request.time
+        && validName(data().name)
+        && validPhoto(data().photo);
+
+      allow update: if authed() && uid == request.auth.uid && (profileUpdate() || betDebit(uid));
+      allow update: if isAdmin() && changed().hasOnly(['coins']) && data().coins is int && data().coins >= 0;
+
+      function profileUpdate() {
+        return changed().hasOnly(['name', 'photo'])
+          && validName(data().name)
+          && validPhoto(data().photo);
+      }
+
+      function betDebit(uid) {
+        let betId = data().lastBetId;
+        let bet = getAfter(/databases/$(database)/documents/bets/$(betId)).data;
+        return changed().hasOnly(['coins', 'lastBetId'])
+          && !exists(/databases/$(database)/documents/bets/$(betId))
+          && bet.uid == uid
+          && data().coins == resource.data.coins - bet.amount;
+      }
+    }
+
+    // ---------- predictions ----------
+    match /predictions/{pid} {
+      allow read: if authed();
+
+      allow create: if authed() && marketOpen()
+        && data().keys().hasOnly(['text', 'authorUid', 'authorName', 'authorPhoto', 'createdAt',
+                                  'yesPool', 'noPool', 'status', 'lastBetId'])
+        && data().authorUid == request.auth.uid
+        && data().authorName == me().name
+        && data().authorPhoto == me().photo
+        && data().text is string && data().text.size() >= 3 && data().text.size() <= 140
+        && data().yesPool == 0 && data().noPool == 0
+        && data().status == 'open'
+        && data().lastBetId == ''
+        && data().createdAt == request.time;
+
+      allow update: if authed() && poolCredit(pid);
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+
+      function poolCredit(pid) {
+        let betId = data().lastBetId;
+        let bet = getAfter(/databases/$(database)/documents/bets/$(betId)).data;
+        let oldYes = resource.data.yesPool;
+        let oldNo = resource.data.noPool;
+        return changed().hasOnly(['yesPool', 'noPool', 'lastBetId'])
+          && resource.data.status == 'open'
+          && !exists(/databases/$(database)/documents/bets/$(betId))
+          && bet.predictionId == pid
+          && ((bet.side == 'yes' && data().yesPool == oldYes + bet.amount && data().noPool == oldNo)
+           || (bet.side == 'no' && data().noPool == oldNo + bet.amount && data().yesPool == oldYes));
+      }
+    }
+
+    // ---------- bets ----------
+    match /bets/{betId} {
+      allow read: if authed();
+
+      allow create: if authed() && marketOpen()
+        && data().keys().hasOnly(['uid', 'name', 'photo', 'predictionId', 'side', 'amount', 'createdAt'])
+        && data().uid == request.auth.uid
+        && data().name == me().name
+        && data().photo == me().photo
+        && data().side in ['yes', 'no']
+        && data().amount is int
+        && data().amount >= 1
+        && data().amount <= me().coins
+        && data().createdAt == request.time
+        && get(/databases/$(database)/documents/predictions/$(data().predictionId)).data.status == 'open'
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastBetId == betId
+        && getAfter(/databases/$(database)/documents/predictions/$(data().predictionId)).data.lastBetId == betId;
+
+      // Admin writes the payout when settling.
+      allow update: if isAdmin() && changed().hasOnly(['payout']);
+    }
+  }
+}
