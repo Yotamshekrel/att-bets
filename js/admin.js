@@ -1,8 +1,13 @@
 // Admin control room: call time, betting phase, resolving predictions.
 import { t } from './i18n.js';
 import { esc, coinIcon } from './views.js';
-import { saveConfig, resolvePrediction, deletePrediction } from './store.js';
+import {
+  saveConfig, resolvePrediction, deletePrediction, updatePredictionText,
+} from './store.js';
 import { toast, play } from './fx.js';
+
+const MIN_TEXT = 3;
+const MAX_TEXT = 140;
 
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInput = (ts) => {
@@ -19,11 +24,13 @@ export function adminPanel(config, predictions) {
   const row = (p) => `<li class="adm-row" data-pid="${esc(p.id)}">
       <p>${esc(p.text)} <small>${coinIcon()} ${p.yesPool}/${p.noPool}</small></p>
       ${p.status === 'open' ? `<div class="adm-btns">
+        <button class="chip" data-edit>✏️ ${t('adminEdit')}</button>
         <button class="chip chip-yes" data-resolve="yes">${t('happened')}</button>
         <button class="chip chip-no" data-resolve="no">${t('notHappened')}</button>
         <button class="chip" data-resolve="void">↩️ ${t('adminVoid')}</button>
         <button class="chip chip-danger" data-delete>🗑 ${t('adminDelete')}</button>
       </div>` : `<div class="adm-btns"><span class="badge badge-${esc(p.status)}">${esc(p.status.toUpperCase())}</span>
+        <button class="chip" data-edit>✏️</button>
         <button class="chip chip-danger" data-delete>🗑</button></div>`}
     </li>`;
 
@@ -63,6 +70,18 @@ export function bindAdmin(root, getState) {
     if (!rowEl) return;
     const pred = getState().predictions.find((p) => p.id === rowEl.dataset.pid);
     if (!pred) return;
+
+    if (e.target.closest('[data-edit]')) {
+      const next = window.prompt(t('adminEditPrompt'), pred.text);
+      if (next === null) return;
+      const text = next.trim();
+      if (text.length < MIN_TEXT || text.length > MAX_TEXT) {
+        toast(t('errText'), 'err');
+        return;
+      }
+      if (text !== pred.text) await run(() => updatePredictionText(pred.id, text), t('toastSaved'));
+      return;
+    }
 
     const resolveBtn = e.target.closest('[data-resolve]');
     if (resolveBtn) {

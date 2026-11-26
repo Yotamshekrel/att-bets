@@ -108,6 +108,13 @@ test('first admin claim works once, second claim fails', async () => {
   await assertFails(makeAdmin('sneaky'));
 });
 
+test('only the admin can edit a prediction text', async () => {
+  const dana = await setup();
+  const boss = await makeAdmin('boss');
+  await assertFails(updateDoc(doc(dana, 'predictions', 'p1'), { text: 'sneaky rewrite' }));
+  await assertSucceeds(updateDoc(doc(boss, 'predictions', 'p1'), { text: 'Merger announced' }));
+});
+
 test('locked market rejects bets and predictions; only admin locks and pays out', async () => {
   const dana = await setup();
   const boss = await makeAdmin('boss');

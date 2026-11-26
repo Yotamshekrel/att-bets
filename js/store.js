@@ -172,6 +172,8 @@ export async function resolvePrediction(predictionId, outcome) {
   await updateDoc(predRef(predictionId), { status: outcome });
 }
 
+export const updatePredictionText = (predictionId, text) => updateDoc(predRef(predictionId), { text });
+
 export async function deletePrediction(prediction) {
   if (prediction.status === 'open' && prediction.yesPool + prediction.noPool > 0) {
     await resolvePrediction(prediction.id, 'void');
